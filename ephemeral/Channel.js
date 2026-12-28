@@ -3,10 +3,20 @@ const Transaction = require('../core/Transaction.js');
 
 class Channel {
     constructor(id, participants, initialBalances, blockchain) {
+        if (!Array.isArray(participants) || participants.length < 2 ||
+            participants.some(p => typeof p !== 'string' || !p.trim() || p.trim() !== p) ||
+            new Set(participants).size !== participants.length) {
+            throw new Error('Channel requires distinct non-empty demo addresses');
+        }
+        if (!Array.isArray(initialBalances) || initialBalances.length !== participants.length ||
+            initialBalances.some(b => !Number.isSafeInteger(b) || b < 0) ||
+            !Number.isSafeInteger(initialBalances.reduce((sum, b) => sum + b, 0))) {
+            throw new Error('Channel requires one non-negative whole demo balance per participant');
+        }
         this.id = id;
-        this.participants = participants; // Array of participant addresses
+        this.participants = [...participants]; // Array of participant addresses
         this.blockchain = blockchain;
-        this.state = {};
+        this.state = Object.create(null);
         this.transactionQueue = [];
         this.isOpen = true;
         this.openingTransaction = null;
@@ -15,7 +25,7 @@ class Channel {
         // Initialize state with balances
         participants.forEach((participant, index) => {
             this.state[participant] = {
-                balance: initialBalances[index] || 0,
+                balance: initialBalances[index],
                 lastUpdate: Date.now()
             };
         });
@@ -48,6 +58,10 @@ class Channel {
 
         if (!this.participants.includes(sender) || !this.participants.includes(receiver)) {
             throw new Error('Participant not in channel');
+        }
+
+        if (sender === receiver || !Number.isSafeInteger(amount) || amount <= 0) {
+            throw new Error('Channel transfer requires distinct addresses and a positive whole demo amount');
         }
 
         if (this.state[sender].balance < amount) {
