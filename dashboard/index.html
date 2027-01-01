@@ -551,7 +551,7 @@
     <header class="header">
         <div class="logo">
             <div class="logo-icon">DB</div>
-            <span>Dynamic Blockchain</span>
+            <span>Dynamic Blockchain · Local demo</span>
         </div>
         <div class="status-badge">
             <div class="status-indicator" id="nodeStatusIndicator"></div>
@@ -655,6 +655,10 @@
                 <h2 class="panel-title">Quick Actions</h2>
             </div>
             <div class="actions">
+                <button class="action-btn" id="queueDemoBtn" onclick="queueDemoTransaction()">
+                    <span>+</span>
+                    Queue Demo Transaction
+                </button>
                 <button class="action-btn" id="mineBtn" onclick="mineBlock()">
                     <span>&#x26cf;</span>
                     Mine Block
@@ -724,7 +728,6 @@
                     fetchStats(),
                     fetchNodeStatus()
                 ]);
-                updateNodeStatus(true);
             } catch (error) {
                 showToast('Error loading data: ' + error.message, 'error');
                 updateNodeStatus(false);
@@ -964,33 +967,32 @@
                 return;
             }
 
-            container.innerHTML = channels.map(channel => {
+            container.replaceChildren();
+            channels.forEach(channel => {
                 const div = document.createElement('div');
                 div.className = 'channel-item visible';
-                
-                const channelId = channel.id || channel.channelId || 'Unknown';
-                const status = channel.status || 'unknown';
-                const participants = channel.participants ? channel.participants.join(', ') : 'Unknown';
-                const balance = channel.balance || channel.balances || { local: 0, remote: 0 };
-                const offChainTxs = channel.offChainTxs || channel.offChainTransactions || 0;
-                
-                const statusClass = status.toLowerCase() === 'open' ? 'open' : 'closed';
-                
-                div.innerHTML = `
-                    <div class="channel-header">
-                        <div class="channel-id">Channel #${channelId}</div>
-                        <div class="channel-status ${statusClass}">${status}</div>
-                    </div>
-                    <div class="channel-participants">Participants: ${participants}</div>
-                    <div class="channel-balance">
-                        <span>Local: ${balance.local || 0} DBC</span>
-                        <span>Remote: ${balance.remote || 0} DBC</span>
-                        <span>Off-chain: ${offChainTxs} tx(s)</span>
-                    </div>
-                `;
-                
-                return div.outerHTML;
-            }).join('');
+                const element = (tag, className, value) => {
+                    const el = document.createElement(tag);
+                    el.className = className;
+                    el.textContent = value;
+                    return el;
+                };
+                const header = element('div', 'channel-header', '');
+                header.append(
+                    element('div', 'channel-id', 'Channel #' + channel.id),
+                    element('div', 'channel-status ' + (channel.isOpen ? 'open' : 'closed'), channel.isOpen ? 'Open' : 'Closed')
+                );
+                const participants = Array.isArray(channel.participants) ? channel.participants : [];
+                const balance = element('div', 'channel-balance', '');
+                participants.forEach(address => {
+                    const value = channel.state?.[address]?.balance;
+                    balance.append(element('span', '', address + ': ' + (Number.isSafeInteger(value) ? value + ' DBC' : 'Unavailable')));
+                });
+                const count = Array.isArray(channel.transactionQueue) ? channel.transactionQueue.length : null;
+                balance.append(element('span', '', 'Off-chain: ' + (count === null ? 'Unavailable' : count + ' tx(s)')));
+                div.append(header, element('div', 'channel-participants', 'Participants: ' + participants.join(', ')), balance);
+                container.append(div);
+            });
         }
 
         // Update node status
@@ -1007,27 +1009,52 @@
             }
         }
 
+        // Explicitly queue fictional units in the in-memory demo; nothing has monetary value.
+        async function queueDemoTransaction() {
+            const sender = prompt('Demo sender address:', 'demo-alice');
+            if (!sender) return;
+            const receiver = prompt('Demo receiver address:', 'demo-bob');
+            if (!receiver) return;
+            const rawAmount = prompt('Whole demo amount (no monetary value):', '10');
+            if (rawAmount === null) return;
+            const amount = Number(rawAmount);
+            if (!Number.isSafeInteger(amount) || amount <= 0) {
+                showToast('Enter a positive whole demo amount.', 'error');
+                return;
+            }
+            try {
+                const response = await fetch(`${API_BASE}/transactions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sender, receiver, amount, data: 'local demo' })
+                });
+                const data = await response.json();
+                if (!response.ok || typeof data.hash !== 'string') throw new Error(data.error || 'Transaction not confirmed');
+                showToast('Demo transaction queued.', 'success');
+                await fetchMempool();
+            } catch (error) {
+                showToast('Could not queue demo transaction: ' + error.message, 'error');
+            }
+        }
+
         // Action: Mine Block
         async function mineBlock() {
-            const rewardAddress = prompt('Mining reward address:', 'miner');
+            const rewardAddress = prompt('Demo mining reward address:', 'miner');
             if (!rewardAddress) return;
             try {
-                // Ensure there's at least one tx in mempool first
-                if (!mempool || mempool.length === 0) {
-                    await fetch('/api/transactions', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ sender: 'genesis', receiver: rewardAddress, amount: 0, data: 'system' })
-                    });
-                }
                 const response = await fetch(`${API_BASE}/mine`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ miningRewardAddress: rewardAddress })
                 });
-                if (!response.ok) throw new Error('Failed to mine block');
                 const data = await response.json();
-                showToast(`⛏ Block #${data.index} mined! Hash: ${(data.hash||'').substring(0,12)}...`, 'success');
+                if (!response.ok) throw new Error(data.error || 'Failed to mine block');
+                if (data.message === 'No transactions to mine') {
+                    showToast('No pending demo transactions. Queue one before mining.', 'info');
+                    return;
+                }
+                if (!Number.isInteger(data.index) || typeof data.hash !== 'string') throw new Error('Block was not confirmed');
+                showToast(`⛏ Block #${data.index} mined! Hash: ${data.hash.substring(0,12)}...`, 'success');
                 blocks = null; mempool = null;
                 await Promise.all([fetchBlocks(), fetchMempool(), fetchStats()]);
             } catch (error) {
@@ -1041,7 +1068,13 @@
             if (!addr1) return;
             const addr2 = prompt('Participant 2 address:', 'bob');
             if (!addr2) return;
-            const bal = parseInt(prompt('Initial balance each:', '100'), 10) || 100;
+            const rawBalance = prompt('Initial whole demo balance each:', '100');
+            if (rawBalance === null) return;
+            const bal = Number(rawBalance);
+            if (rawBalance.trim() === '' || !Number.isSafeInteger(bal) || bal < 0) {
+                showToast('Enter a non-negative whole demo balance.', 'error');
+                return;
+            }
             try {
                 const response = await fetch(`${API_BASE}/channels`, {
                     method: 'POST',
@@ -1051,8 +1084,8 @@
                         initialBalances: [bal, bal]
                     })
                 });
-                if (!response.ok) throw new Error('Failed to open channel');
                 const data = await response.json();
+                if (!response.ok || typeof data.id !== 'string') throw new Error(data.error || 'Channel not confirmed');
                 showToast('Channel opened! ID: ' + (data.id || 'Unknown'), 'success');
                 channels = null; // force re-fetch
                 await Promise.all([fetchChannels(), fetchStats()]);
@@ -1080,9 +1113,10 @@
             
             toast.innerHTML = `
                 <span class="toast-icon">${icons[type] || '&#x2139;'}</span>
-                <span class="toast-message">${message}</span>
+                <span class="toast-message"></span>
             `;
             
+            toast.querySelector('.toast-message').textContent = message;
             container.appendChild(toast);
             
             // Auto-remove after 5 seconds

@@ -1,6 +1,6 @@
 # ⛓️ Dynamic Interconnection Blockchain
 
-> A next-generation hybrid blockchain architecture that offloads high-frequency transactions from the main chain to **dynamic, ephemeral peer-to-peer state channels** — dramatically improving throughput while preserving on-chain security and finality.
+> Educational, in-memory experiment with a toy blockchain and ephemeral local state channels. **All balances and mining rewards are fictional demo units, not money.** This is not an audited cryptocurrency, payment service, production consensus system, or secure state-channel implementation.
 
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-green?logo=node.js)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -22,22 +22,19 @@ Traditional blockchains suffer from the **scalability trilemma**: as transaction
 
 This model introduces **Dynamic Interconnection Channels** — ephemeral, bilateral state channels that:
 
-1. **Lock** initial balances on-chain (one transaction)
-2. **Transact** off-chain at infinite speed with no fees
-3. **Settle** final state back on-chain (one transaction)
+1. **Record** a simulated channel opening and initial balances (one toy transaction)
+2. **Update** fictional balances in memory
+3. **Record** the final simulated state (one toy transaction)
 
-The result: **∞ TPS** for channel participants, with on-chain security guarantees for final settlement.
+This prototype demonstrates the shape of the workflow, not enforceable locking, measured distributed-network throughput, or cryptographic finality.
 
 ---
 
-## 📊 Benchmark Results
+## 📊 Benchmark Scope
 
-```
-Main Chain (PoW, difficulty 2):     ~3,846 TPS
-Ephemeral Channels (off-chain):         ∞ TPS
-Settlement overhead:                    0 ms
-On-chain footprint per channel:    2 txs (open + close)
-```
+The included local benchmark measures toy code paths. It does not measure distributed
+network throughput, actual fees, or production security; sub-timer durations must
+not be interpreted as infinite TPS.
 
 ---
 
@@ -102,8 +99,13 @@ pnpm install
 
 ```bash
 pnpm start
-# API available at http://localhost:3000
+# Local demo dashboard/API: http://127.0.0.1:3000
 ```
+
+The local start command opens a new in-memory toy ledger, with no peer networking.
+Use **Queue Demo Transaction**, then **Mine Block**, or **Open Channel** with
+fictional whole units. Empty mining is a no-op. A restart discards state. Do not
+expose this unauthenticated experimental API or use actual funds.
 
 ### Run the Network Simulation (3 nodes)
 

@@ -1,6 +1,6 @@
 const express = require('express');
-const bodyParser = require('body-parser');
 const cors = require('cors');
+const Transaction = require('../core/Transaction.js');
 
 class BlockchainServer {
     constructor(node, port = 3000) {
@@ -13,8 +13,8 @@ class BlockchainServer {
 
     setupMiddleware() {
         this.app.use(cors());
-        this.app.use(bodyParser.json());
-        this.app.use(bodyParser.urlencoded({ extended: true }));
+        this.app.use(express.json());
+        this.app.use(express.urlencoded({ extended: true }));
     }
 
     setupRoutes() {
@@ -45,10 +45,13 @@ class BlockchainServer {
         // Transaction endpoints
         this.app.post('/api/transactions', (req, res) => {
             try {
-                const { sender, receiver, amount, data } = req.body;
-                const tx = new this.node.blockchain.constructor().pendingTransactions[0].constructor(
-                    sender, receiver, amount, data
-                );
+                const { sender, receiver, amount, data } = req.body || {};
+                if (typeof sender !== 'string' || typeof receiver !== 'string' ||
+                    !sender.trim() || !receiver.trim() || sender.trim() === receiver.trim() ||
+                    !Number.isSafeInteger(amount) || amount <= 0) {
+                    return res.status(400).json({ error: 'Distinct demo addresses and a positive whole demo amount are required' });
+                }
+                const tx = new Transaction(sender.trim(), receiver.trim(), amount, data);
                 tx.hash = tx.calculateHash();
                 this.node.blockchain.addTransaction(tx);
                 res.json(tx.toJSON());
@@ -111,6 +114,12 @@ class BlockchainServer {
             res.json(channels.map(c => c.toJSON()));
         });
 
+        // Channel stats endpoint
+        this.app.get('/api/channels/stats', (req, res) => {
+            const stats = this.node.channelManager.getChannelStats();
+            res.json(stats);
+        });
+
         this.app.get('/api/channels/:channelId', (req, res) => {
             const channel = this.node.channelManager.getChannel(req.params.channelId);
             if (channel) {
@@ -159,12 +168,6 @@ class BlockchainServer {
             }
         });
 
-        // Channel stats endpoint
-        this.app.get('/api/channels/stats', (req, res) => {
-            const stats = this.node.channelManager.getChannelStats();
-            res.json(stats);
-        });
-
         // Node status endpoint
         this.app.get('/api/node/status', (req, res) => {
             res.json(this.node.getStatus());
@@ -202,9 +205,12 @@ class BlockchainServer {
     }
 
     start() {
-        this.server = this.app.listen(this.port, () => {
-            console.log(`API server started on port ${this.port}`);
+        // The built-in demo is intentionally local-only, not a public payment service.
+        this.server = this.app.listen(this.port, '127.0.0.1', () => {
+            this.port = this.server.address().port;
+            console.log(`API server started on http://127.0.0.1:${this.port} (local simulation)`);
         });
+        return this.server;
     }
 
     stop() {
@@ -216,3 +222,30 @@ class BlockchainServer {
 }
 
 module.exports = BlockchainServer;
+
+if (require.main === module) {
+    const Blockchain = require('../core/Blockchain.js');
+    const ChannelManager = require('../ephemeral/ChannelManager.js');
+    const DemoNode = require('../network/Node.js');
+    const port = Number(process.env.PORT ?? 3000);
+    if (!Number.isInteger(port) || port < 0 || port > 65535 || String(process.env.PORT ?? '3000').trim() === '') {
+        console.error('PORT must be an integer between 0 and 65535.');
+        process.exitCode = 1;
+    } else {
+        const blockchain = new Blockchain();
+        const manager = new ChannelManager(blockchain);
+        const node = new DemoNode('local-demo', port, blockchain, manager);
+        const api = new BlockchainServer(node, port);
+        node.start();
+        const listener = api.start();
+        listener.once('listening', () => { node.port = api.port; });
+        listener.once('error', error => {
+            console.error('Could not start local demo API:', error.message);
+            node.stop();
+            process.exitCode = 1;
+        });
+        const shutdown = () => { api.stop(); node.stop(); };
+        process.once('SIGINT', shutdown);
+        process.once('SIGTERM', shutdown);
+    }
+}
